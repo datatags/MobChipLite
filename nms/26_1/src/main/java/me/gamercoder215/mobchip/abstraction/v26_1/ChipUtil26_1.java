@@ -131,6 +131,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.*;
@@ -141,6 +142,9 @@ import static org.bukkit.event.entity.EntityDamageEvent.DamageCause.*;
 
 @SuppressWarnings({"rawtypes", "unchecked", "deprecation", "UnstableApiUsage"})
 public class ChipUtil26_1 implements ChipUtil {
+    private static final Map<Class<?>, Map<String, Field>> FIELD_CACHE = new HashMap<>();
+    private static final Map<Class<?>, Map<String, Method>> METHOD_CACHE = new HashMap<>();
+    private static final Map<Class<? extends Goal>, Field> GOAL_MOB_FIELD_CACHE = new HashMap<>();
 
     public final BiMap<Class<? extends Entity>, Class<? extends net.minecraft.world.entity.Entity>> BUKKIT_NMS_MAP;
 
@@ -764,12 +768,8 @@ public class ChipUtil26_1 implements ChipUtil {
         return new AbstractDragonPhaseInstance(toNMS(c.getDragon())) {
             @Override
             public EnderDragonPhase<? extends DragonPhaseInstance> getPhase() {
-                try {
-                    Method create = EnderDragonPhase.class.getDeclaredMethod("create", Class.class, String.class);
-                    create.setAccessible(true);
-                    return (EnderDragonPhase<? extends DragonPhaseInstance>) create.invoke(null, this.getClass(), c.getKey().getKey());
-                } catch (Exception ignored) {}
-                return EnderDragonPhase.HOVERING;
+                return (EnderDragonPhase<? extends DragonPhaseInstance>) invokeStatic(EnderDragonPhase.class,
+                        "create", getClass(), c.getKey().getKey());
             }
 
             public void begin() { c.start(); }
@@ -802,14 +802,7 @@ public class ChipUtil26_1 implements ChipUtil {
     @Override
     public void knockback(EnderDragon a, List<Entity> list) {
         net.minecraft.world.entity.boss.enderdragon.EnderDragon nmsMob = toNMS(a);
-
-        try {
-            Method m = net.minecraft.world.entity.boss.enderdragon.EnderDragon.class.getDeclaredMethod("knockBack", ServerLevel.class, List.class);
-            m.setAccessible(true);
-            m.invoke(nmsMob, (ServerLevel)nmsMob.level(), list.stream().map(this::toNMS).collect(Collectors.toList()));
-        } catch (Exception e) {
-            StackTraceLogger.printStackTrace(e);
-        }
+        invoke(a, "knockBack", (ServerLevel)nmsMob.level(), list.stream().map(this::toNMS).collect(Collectors.toList()));
     }
 
     @Override
@@ -1249,25 +1242,48 @@ public class ChipUtil26_1 implements ChipUtil {
         return obj == null ? 0 : obj;
     }
 
-    public <T> T getObject(Goal o, String name, Class<T> cast) {
+    public Field getField(Class<?> c, String name) {
         try {
-            Class<? extends Goal> clazz = o.getClass();
-
-            while (clazz.getSuperclass() != null) {
-                try {
-                    Field f = clazz.getDeclaredField(name);
-                    f.setAccessible(true);
-                    return cast.cast(f.get(o));
-                } catch (NoSuchFieldException | ClassCastException e) {
-                    if (Goal.class.isAssignableFrom(clazz.getSuperclass())) clazz = (Class<? extends Goal>) clazz.getSuperclass();
-                    else break;
+            return FIELD_CACHE.computeIfAbsent(c, k -> new HashMap<>()).computeIfAbsent(name, k -> {
+                Class<?> clazz = c;
+                while (clazz.getSuperclass() != null) {
+                    try {
+                        Field f = clazz.getDeclaredField(name);
+                        f.setAccessible(true);
+                        return f;
+                    } catch (NoSuchFieldException | ClassCastException e) {
+                        clazz = clazz.getSuperclass();
+                    }
                 }
-            }
+                return null;
+            });
         } catch (Exception e) {
             StackTraceLogger.printStackTrace(e);
         }
-
         return null;
+    }
+
+    public <T> T getObject(Object o, String name, Class<T> cast) {
+        Field field = getField(o.getClass(), name);
+        if (field != null) {
+            try {
+                return cast.cast(field.get(o));
+            } catch (IllegalAccessException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        return null;
+    }
+
+    public void writeField(Object o, String name, Object val) {
+        Field field = getField(o.getClass(), name);
+        if (field != null) {
+            try {
+                field.set(o, val);
+            } catch (IllegalAccessException e) {
+                throw new RuntimeException(e);
+            }
+        }
     }
 
     public Mob fromNMS(net.minecraft.world.entity.Mob m) { return (Mob) m.getBukkitEntity(); }
@@ -1289,36 +1305,73 @@ public class ChipUtil26_1 implements ChipUtil {
         // we can simply ignore the "final" check in this case.
         boolean ignoreNonFinal = g instanceof DoorInteractGoal;
         try {
-            Class<? extends Goal> clazz = g.getClass();
+            Field field = GOAL_MOB_FIELD_CACHE.computeIfAbsent(g.getClass(), k -> {
+                Class<? extends Goal> clazz = g.getClass();
+                while (clazz.getSuperclass() != null) {
+                    for (Field f : clazz.getDeclaredFields()) {
+                        f.setAccessible(true);
+                        if (net.minecraft.world.entity.Mob.class.isAssignableFrom(f.getType()) && (ignoreNonFinal || Modifier.isFinal(f.getModifiers()))) {
+                            return f;
+                        }
+                    }
 
-            while (clazz.getSuperclass() != null) {
-                for (Field f : clazz.getDeclaredFields()) {
-                    f.setAccessible(true);
-                    if (net.minecraft.world.entity.Mob.class.isAssignableFrom(f.getType()) && (ignoreNonFinal || Modifier.isFinal(f.getModifiers()))) {
-                        return fromNMS((net.minecraft.world.entity.Mob) f.get(g));
+                    if (Goal.class.isAssignableFrom(clazz.getSuperclass())) {
+                        clazz = (Class<? extends Goal>) clazz.getSuperclass();
+                    }
+                    else {
+                        break;
                     }
                 }
-
-                if (Goal.class.isAssignableFrom(clazz.getSuperclass())) clazz = (Class<? extends Goal>) clazz.getSuperclass();
-                else break;
+                return null;
+            });
+            if (field != null) {
+                return fromNMS((net.minecraft.world.entity.Mob) field.get(g));
             }
-            return null;
         } catch (Exception e) {
             StackTraceLogger.printStackTrace(e);
-            return null;
         }
+        return null;
     }
 
-    public Object invoke(Goal g, String method, Object... args) {
+    public Method getMethod(Class<?> clazz, String name, Class<?>... args) {
         try {
-            Method m = g.getClass().getDeclaredMethod(method);
-            m.setAccessible(true);
-
-            return m.invoke(g, args);
+            return METHOD_CACHE.computeIfAbsent(clazz, k -> new HashMap<>()).computeIfAbsent(name, k -> {
+                try {
+                    Method m = clazz.getDeclaredMethod(name, args);
+                    m.setAccessible(true);
+                    return m;
+                } catch (NoSuchMethodException e) {
+                    throw new RuntimeException(e);
+                }
+            });
         } catch (Exception e) {
             StackTraceLogger.printStackTrace(e);
-            return null;
         }
+        return null;
+    }
+
+    public Object invoke(Object o, String name, Object... args) {
+        Method method = getMethod(o.getClass(), name, ChipUtil.getArgTypes(args));
+        if (method != null) {
+            try {
+                return method.invoke(o, args);
+            } catch (ReflectiveOperationException e) {
+                StackTraceLogger.printStackTrace(e);
+            }
+        }
+        return null;
+    }
+
+    public Object invokeStatic(Class<?> clazz, String name, Object... args) {
+        Method method = getMethod(clazz, name, ChipUtil.getArgTypes(args));
+        if (method != null) {
+            try {
+                return method.invoke(null, args);
+            } catch (ReflectiveOperationException e) {
+                StackTraceLogger.printStackTrace(e);
+            }
+        }
+        return null;
     }
 
     public Set<Goal.Flag> getFlags(long backingSet) {
@@ -1335,12 +1388,8 @@ public class ChipUtil26_1 implements ChipUtil {
      * Paper removes the default Goal#getFlags method for performance reasons, causing NoSuchMethodErrors.
      */
     public Set<Goal.Flag> getFlags(Goal g) {
-        Method getFlags;
-        try {
-            getFlags = Goal.class.getDeclaredMethod("getFlags");
-            getFlags.setAccessible(true);
-        } catch (ReflectiveOperationException e) {
-            StackTraceLogger.printStackTrace(e);
+        Method getFlags = getMethod(Goal.class, "getFlags");
+        if (getFlags == null) {
             return null;
         }
         if (getFlags.getReturnType() == EnumSet.class) {
@@ -1350,11 +1399,7 @@ public class ChipUtil26_1 implements ChipUtil {
         // Otherwise, it's the modified Paper version that we have to handle carefully
         try {
             Object optimizedSmallEnumSet = getFlags.invoke(g);
-            Method backingSetM = optimizedSmallEnumSet.getClass().getDeclaredMethod("getBackingSet");
-            backingSetM.setAccessible(true);
-
-            long backingSet = (long) backingSetM.invoke(optimizedSmallEnumSet);
-            return getFlags(backingSet);
+            return getFlags((long) invoke(optimizedSmallEnumSet, "getBackingSet"));
         } catch (ReflectiveOperationException e) {
             StackTraceLogger.printStackTrace(e);
             return null;
@@ -1570,13 +1615,7 @@ public class ChipUtil26_1 implements ChipUtil {
     public <T> void changeRegistryLock(Registry<T> r, boolean isLocked) {
         DedicatedServer srv = ((CraftServer) Bukkit.getServer()).getServer();
         MappedRegistry<T> registry = (MappedRegistry<T>) srv.registryAccess().lookupOrThrow(r.key());
-        try {
-            Field frozen = registry.getClass().getDeclaredField("frozen");
-            frozen.setAccessible(true);
-            frozen.set(registry, isLocked);
-        } catch (Exception e) {
-            StackTraceLogger.printStackTrace(e);
-        }
+        writeField(registry, "frozen", true);
     }
 
     @Override
@@ -1621,20 +1660,12 @@ public class ChipUtil26_1 implements ChipUtil {
         net.minecraft.world.entity.ai.attributes.AttributeInstance handle = toNMS(m).getAttribute(nmsA);
         if (handle != null) return attributeInstance(a, handle);
 
-        try {
-            Field attributesF = AttributeMap.class.getDeclaredField("attributes");
-            attributesF.setAccessible(true);
-            var attributes = (Map<Holder<net.minecraft.world.entity.ai.attributes.Attribute>, net.minecraft.world.entity.ai.attributes.AttributeInstance>) attributesF.get(map);
+        var attributes = (Map<Holder<net.minecraft.world.entity.ai.attributes.Attribute>, net.minecraft.world.entity.ai.attributes.AttributeInstance>) getObject(map, "attributes", Object.class);
 
-            handle = new net.minecraft.world.entity.ai.attributes.AttributeInstance(nmsA, ignored -> {});
-            attributes.put(nmsA, handle);
+        handle = new net.minecraft.world.entity.ai.attributes.AttributeInstance(nmsA, ignored -> {});
+        attributes.put(nmsA, handle);
 
-            return attributeInstance(a, handle);
-        } catch (ReflectiveOperationException e) {
-            StackTraceLogger.printStackTrace(e);
-        }
-
-        throw new RuntimeException("Failed to create AttributeInstance");
+        return attributeInstance(a, handle);
     }
 
     @Override
