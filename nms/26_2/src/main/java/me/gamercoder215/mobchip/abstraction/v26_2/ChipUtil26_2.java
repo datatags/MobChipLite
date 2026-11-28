@@ -45,6 +45,7 @@ public class ChipUtil26_2 extends ChipUtil26_1 {
         return target ? mob.targetSelector : mob.getGoalSelector();
     }
 
+    @Override
     public ItemStack fromNMS(net.minecraft.world.item.ItemStack item) {
         // paper privated asBukkitCopy for some reason. Hopefully this is fine.
         return CraftItemStack.asCraftMirror(item);

@@ -8,10 +8,32 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.goal.CatLieOnBlockGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.TryFindLiquidGoal;
+import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Entity;
+import org.bukkit.inventory.ItemStack;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 
 public class ChipUtil26_3 extends ChipUtil26_2 {
+    private static final Method ITEM_TO_BUKKIT;
+
+    static {
+        Method method = null;
+        try {
+            // Spigot
+            method = CraftItemStack.class.getDeclaredMethod("asCraftMirror", net.minecraft.world.item.ItemStack.class);
+        } catch (NoSuchMethodException e) {
+            try {
+                // Paper renamed
+                method = CraftItemStack.class.getDeclaredMethod("asBukkitMirror", net.minecraft.world.item.ItemStack.class);
+            } catch (NoSuchMethodException ex) {
+                throw new RuntimeException(ex);
+            }
+        }
+        ITEM_TO_BUKKIT = method;
+    }
 
     public static ChipUtil26_3 instance() {
         return (ChipUtil26_3) ChipUtilFactory.getChipUtil();
@@ -43,5 +65,14 @@ public class ChipUtil26_3 extends ChipUtil26_2 {
     @Override
     protected Goal findWaterGoal(PathfinderMob mob) {
         return new TryFindLiquidGoal(mob, FluidTags.WATER);
+    }
+
+    @Override
+    public ItemStack fromNMS(net.minecraft.world.item.ItemStack item) {
+        try {
+            return (ItemStack) ITEM_TO_BUKKIT.invoke(null, item);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
     }
 }
