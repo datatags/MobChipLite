@@ -74,8 +74,10 @@ public class ChipUtilFactory {
                 case 2:
                     return "26_2";
                 case 3:
-                default: // optimism
                     return "26_3";
+                case 4:
+                default: // optimism
+                    return "26_4";
             }
         }
         throw new IllegalStateException("Unsupported version: " + bukkit);

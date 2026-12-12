@@ -21,6 +21,7 @@ val versions = mapOf(
     "26_1" to false,
     "26_2" to false,
     "26_3" to false,
+    "26_4" to false,
 )
 
 dependencies {

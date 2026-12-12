@@ -34,6 +34,7 @@ listOf(
     "26_1",
     "26_2",
     "26_3",
+    "26_4",
 ).forEach {
     include(":mobchip-$it")
     project(":mobchip-$it").projectDir = rootDir.resolve("nms/$it")

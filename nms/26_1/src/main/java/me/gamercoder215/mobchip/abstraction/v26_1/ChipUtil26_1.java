@@ -127,6 +127,7 @@ import org.bukkit.entity.boat.BambooRaft;
 import org.bukkit.entity.minecart.*;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.projectiles.ProjectileSource;
 import org.jetbrains.annotations.NotNull;
 
 import java.lang.reflect.Constructor;
@@ -555,6 +556,7 @@ public class ChipUtil26_1 implements ChipUtil {
 
                 yield new AvoidEntityGoal<>((PathfinderMob) m, toNMS(p.getFilter()), en -> avoidP.test(fromNMS(en)), p.getMaxDistance(), p.getSpeedModifier(), p.getSprintModifier(), en -> avoidingP.test(fromNMS(en)));
             }
+            // These are only mostly alphabetical since inheritance makes order matter here
             case PathfinderBeg p -> new BegGoal((net.minecraft.world.entity.animal.wolf.Wolf) m, p.getRange());
             case PathfinderBreakDoor p -> new BreakDoorGoal(m, p.getBreakTime(), d -> p.getCondition().test(fromNMS(d)));
             case PathfinderBreathAir p -> new BreathAirGoal((PathfinderMob) m);
@@ -1524,7 +1526,7 @@ public class ChipUtil26_1 implements ChipUtil {
             case "RandomStand" -> new PathfinderRandomStand((AbstractHorse) m);
             case "RandomStroll" -> new PathfinderRandomStroll((Creature) m, speedMod(g), getInt(g, "interval")); // TODO: checkNoActionTime
             case "RandomSwimming" -> new PathfinderRandomSwim((Creature) m, speedMod(g), getInt(g, "interval"));
-            case "RangedAttack" -> new PathfinderRangedAttack(m, speedMod(g), getFloat(g, "attackRadius"), getInt(g, "attackIntervalMin"), getInt(g, "attackIntervalMax"));
+            case "RangedAttack" -> createPathfinderRangedAttack((ProjectileSource) m, g);
             case "RangedBowAttack" -> new PathfinderRangedBowAttack(m, speedMod(g), (float) Math.sqrt(getFloat(g, "attackRadiusSqr")), getInt(g, "attackIntervalMin"));
             case "RangedCrossbowAttack" -> new PathfinderRangedCrossbowAttack((Pillager) m, speedMod(g), (float) Math.sqrt(getFloat(g, "attackRadiusSqr")));
             case "RemoveBlock" -> new PathfinderRemoveBlock((Creature) m, CraftMagicNumbers.getMaterial(getObject(g, "g", Block.class)), speedMod(g), getInt(g, "verticalSearchRange"));
@@ -1567,6 +1569,10 @@ public class ChipUtil26_1 implements ChipUtil {
             return new PathfinderTempt(m, speedMod(g), container.items());
         }
         return new PathfinderTempt(m, speedMod(g), fromNMS(predicate));
+    }
+
+    public Pathfinder createPathfinderRangedAttack(ProjectileSource m, Goal g) {
+        return new PathfinderRangedAttack(m, speedMod(g), getFloat(g, "attackRadius"), getInt(g, "attackIntervalMin"), getInt(g, "attackIntervalMax"));
     }
 
     /**
